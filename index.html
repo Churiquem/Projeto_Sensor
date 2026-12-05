@@ -1,0 +1,773 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Análise Comparativa de Precisão: HC-SR04 vs. Sharp GP2Y0A21YK0F | Bancada Experimental</title>
+  <meta name="description" content="Sistema web de instrumentação eletrônica para análise comparativa em tempo real entre o sensor ultrassônico HC-SR04 e o sensor óptico/infravermelho Sharp GP2Y0A21YK0F via Web Serial API.">
+
+  <!-- Tipografia de alta legibilidade para projeção em sala de aula -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@500;600;700;800&display=swap" rel="stylesheet">
+
+  <!-- Folha de estilos principal (Light Mode de Alto Contraste) -->
+  <link rel="stylesheet" href="styles.css">
+
+  <!-- Chart.js via CDN para gráficos comparativos e telemetria -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js" defer></script>
+  <!-- Aplicação principal em JavaScript ES6+ puro -->
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <!-- Link de acessibilidade para navegação por teclado -->
+  <a href="#main-title" class="skip-link visually-hidden">Pular para o conteúdo principal</a>
+
+  <!-- =====================================================================
+       CABEÇALHO FIXO: Identificação, Seleção de Ambiente e Conexão USB Serial
+       ===================================================================== -->
+  <header class="app-header">
+    <div class="header-brand">
+      <div class="brand-badge" aria-hidden="true">SBC • LAB</div>
+      <div class="brand-titles">
+        <h1 id="main-title" tabindex="-1">
+          HC-SR04 <span class="vs-label">vs.</span> Sharp GP2Y0A21YK0F
+        </h1>
+        <p class="brand-subtitle">
+          Análise Comparativa de Precisão sob Perturbações Ambientais
+        </p>
+      </div>
+    </div>
+
+    <!-- Marcadores diretos do Carrossel (Sincronizados com scroll-snap) -->
+    <nav class="carousel-markers" id="carousel-markers" aria-label="Escolher ambiente interativo"></nav>
+
+    <!-- Controles de Conexão Serial e Utilitários -->
+    <div class="header-actions">
+      <div class="serial-status-group" role="status" aria-live="polite">
+        <span class="status-pill status-pill--disconnected" id="serial-status-badge">
+          <span class="status-dot" aria-hidden="true"></span>
+          <span id="serial-status-text">Desconectado / Aguardando dados seriais</span>
+        </span>
+        <span class="rate-pill" id="serial-rate-badge" aria-label="Taxa de amostragem atual">0 Hz</span>
+      </div>
+
+      <button type="button" class="btn btn--ghost" id="btn-open-firmware">
+        <svg aria-hidden="true" class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+          <polyline points="16 18 22 12 16 6"></polyline>
+          <polyline points="8 6 2 12 8 18"></polyline>
+        </svg>
+        <span>Código Arduino</span>
+      </button>
+
+      <button type="button" class="btn btn--primary" id="btn-connect-serial">
+        <svg aria-hidden="true" class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+          <path d="M12 2v11m0 0l-3-3m3 3l3-3M7 13H5a2 2 0 0 0-2 2v4a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-4a2 2 0 0 0-2-2h-2"/>
+        </svg>
+        <span id="connect-btn-label">Conectar Arduino (USB)</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- Banner de aviso caso o navegador não suporte Web Serial API -->
+  <div class="browser-warning" id="browser-serial-warning" hidden role="alert">
+    <strong>Atenção:</strong> A Web Serial API requer os navegadores <strong>Google Chrome</strong> ou <strong>Microsoft Edge</strong> (versão Desktop) para estabelecer a comunicação USB (115200 bauds) com o Arduino Uno.
+  </div>
+
+  <!-- =====================================================================
+       CONTEÚDO PRINCIPAL: Carrossel Horizontal com 2 Ambientes Interativos
+       ===================================================================== -->
+  <main class="app-main">
+    <section class="carousel" aria-roledescription="carousel" aria-label="Ambientes Interativos de Instrumentação">
+
+      <!-- Botões Laterais Grandes (< e >) centralizados verticalmente -->
+      <div class="carousel-controls">
+        <button
+          type="button"
+          class="carousel-nav-btn carousel-nav-btn--prev"
+          id="btn-carousel-prev"
+          data-direction="previous"
+          aria-label="Ir para Ambiente 1: Sensor de Estacionamento Automotivo"
+        >
+          <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="15 18 9 12 15 6"></polyline>
+          </svg>
+          <span class="nav-btn-hint" aria-hidden="true">Amb. 1</span>
+        </button>
+
+        <button
+          type="button"
+          class="carousel-nav-btn carousel-nav-btn--next"
+          id="btn-carousel-next"
+          data-direction="next"
+          aria-label="Ir para Ambiente 2: Bancada Experimental e Coleta de Dados"
+        >
+          <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="9 18 15 12 9 6"></polyline>
+          </svg>
+          <span class="nav-btn-hint" aria-hidden="true">Amb. 2</span>
+        </button>
+      </div>
+
+      <!-- Pista de rolagem horizontal com CSS Scroll Snap -->
+      <div class="carousel-track" id="carousel-track" tabindex="0" role="group" aria-label="Slides dos ambientes">
+
+        <!-- ===============================================================
+             AMBIENTE 1: Aplicação Prática — Sensor de Estacionamento
+             =============================================================== -->
+        <div
+          class="carousel-slide"
+          id="slide-parking"
+          role="group"
+          aria-roledescription="slide"
+          aria-label="1 de 2: Aplicação Prática — Sensor de Estacionamento Automotivo"
+          data-marker-name="1. Sensor de Estacionamento"
+        >
+          <div class="slide-container">
+
+            <!-- Cabeçalho do Ambiente 1 -->
+            <div class="env-header-card">
+              <div class="env-header-info">
+                <span class="env-step-tag">AMBIENTE 1 • APLICAÇÃO PRÁTICA</span>
+                <h2>Sensor de Estacionamento Automotivo em Tempo Real</h2>
+                <p>Comparação simultânea de resposta espacial (escala <strong>80 cm → 10 cm</strong>) diante do mesmo obstáculo físico.</p>
+              </div>
+
+              <!-- Indicador Comparativo de Divergência Instantânea -->
+              <div class="delta-highlight-box" aria-live="off">
+                <span class="delta-title">Divergência Instantânea (|ΔD|)</span>
+                <strong class="delta-value" id="parking-delta-value">--,- cm</strong>
+                <span class="delta-legend">Diferença entre HC-SR04 e Sharp</span>
+              </div>
+            </div>
+
+            <!-- Layout Dividido (Lado a Lado): Esquerda HC-SR04 | Direita Sharp -->
+            <div class="parking-split-grid">
+
+              <!-- LADO ESQUERDO: SENSOR ULTRASSÔNICO (HC-SR04) -->
+              <article class="sensor-panel sensor-panel--ultrasonic" id="panel-ultrasonic">
+                <div class="sensor-panel-header">
+                  <div class="sensor-identity">
+                    <span class="sensor-color-bar sensor-color-bar--ultrasonic" aria-hidden="true"></span>
+                    <div>
+                      <span class="sensor-tech-tag sensor-tech-tag--ultrasonic">ULTRASSÔNICO • TEMPO DE VOO (40 kHz)</span>
+                      <h3>HC-SR04</h3>
+                    </div>
+                  </div>
+                  <span class="proximity-badge proximity-badge--idle" id="us-proximity-badge">AGUARDANDO DADOS</span>
+                </div>
+
+                <!-- Mostrador Numérico Gigante + Barra Segmentada -->
+                <div class="giant-readout-row">
+                  <div class="giant-metric">
+                    <span class="giant-number" id="us-giant-value">--,-</span>
+                    <span class="giant-unit">cm</span>
+                  </div>
+                  <div class="parking-bars-meter" id="us-bars-meter" aria-hidden="true">
+                    <span class="meter-seg"></span>
+                    <span class="meter-seg"></span>
+                    <span class="meter-seg"></span>
+                    <span class="meter-seg"></span>
+                    <span class="meter-seg"></span>
+                    <span class="meter-seg"></span>
+                  </div>
+                </div>
+
+                <!-- Visualização Gráfica SVG: Vista Superior Carro Dando Ré (HC-SR04) -->
+                <div class="parking-svg-stage">
+                  <svg
+                    id="svg-parking-us"
+                    class="parking-svg"
+                    role="img"
+                    viewBox="0 0 760 250"
+                    aria-labelledby="svg-us-title"
+                  >
+                    <title id="svg-us-title">Vista superior do veículo equipado com sensor ultrassônico HC-SR04 dando ré em direção ao obstáculo</title>
+                    <defs>
+                      <pattern id="wallHatchUs" width="10" height="10" patternTransform="rotate(45 0 0)" patternUnits="userSpaceOnUse">
+                        <line x1="0" y1="0" x2="0" y2="10" stroke="#475569" stroke-width="3" />
+                      </pattern>
+                    </defs>
+
+                    <!-- Pista / Baia de Estacionamento -->
+                    <rect x="16" y="20" width="728" height="188" rx="12" fill="#F1F5F9" stroke="#CBD5E1" stroke-width="2"/>
+
+                    <!-- Zonas de Proximidade Demarcadas no Piso (Escala: Parede em x=690; 4.5 px/cm -> 80cm=330, 40cm=510, 20cm=600) -->
+                    <!-- Zona Segura (> 40 cm: x=330 até x=510) -->
+                    <rect x="330" y="26" width="180" height="176" fill="#DCFCE7" opacity="0.55"/>
+                    <!-- Zona Atenção (20 a 40 cm: x=510 até x=600) -->
+                    <rect x="510" y="26" width="90" height="176" fill="#FEF3C7" opacity="0.7"/>
+                    <!-- Zona Crítica (< 20 cm: x=600 até x=690) -->
+                    <rect x="600" y="26" width="90" height="176" fill="#FEE2E2" opacity="0.8"/>
+
+                    <!-- Linhas guias laterais de estacionamento -->
+                    <line x1="36" y1="44" x2="686" y2="44" stroke="#94A3B8" stroke-width="2" stroke-dasharray="10 8"/>
+                    <line x1="36" y1="184" x2="686" y2="184" stroke="#94A3B8" stroke-width="2" stroke-dasharray="10 8"/>
+
+                    <!-- Marcações de Régua (80 cm até 0 cm, 4.5 px por cm a partir da parede x=690) -->
+                    <g class="svg-ruler" font-family="JetBrains Mono, monospace" font-size="12" font-weight="700" fill="#334155" text-anchor="middle">
+                      <line x1="330" y1="196" x2="330" y2="208" stroke="#475569" stroke-width="2"/><text x="330" y="230">80cm</text>
+                      <line x1="420" y1="196" x2="420" y2="208" stroke="#475569" stroke-width="2"/><text x="420" y="230">60cm</text>
+                      <line x1="510" y1="22" x2="510" y2="208" stroke="#16A34A" stroke-width="2" stroke-dasharray="4 4"/><text x="510" y="230" fill="#15803D">40cm</text>
+                      <line x1="600" y1="22" x2="600" y2="208" stroke="#D97706" stroke-width="2" stroke-dasharray="4 4"/><text x="600" y="230" fill="#B45309">20cm</text>
+                      <line x1="645" y1="196" x2="645" y2="208" stroke="#DC2626" stroke-width="2"/><text x="645" y="230" fill="#B91C1C">10cm</text>
+                      <text x="706" y="230" fill="#0F172A">Alvo</text>
+                    </g>
+
+                    <!-- Obstáculo / Parede Rígida (x = 690) -->
+                    <g id="us-wall-group">
+                      <rect x="690" y="24" width="34" height="180" rx="4" fill="#E2E8F0" stroke="#1E293B" stroke-width="2.5"/>
+                      <rect x="694" y="28" width="26" height="172" fill="url(#wallHatchUs)" opacity="0.45"/>
+                      <line x1="690" y1="24" x2="690" y2="204" stroke="#0F172A" stroke-width="4"/>
+                    </g>
+
+                    <!-- Ondas Acústicas Dinâmicas do HC-SR04 (Atualizadas via JS) -->
+                    <g id="us-waves-group"></g>
+
+                    <!-- Cota de Distância Dinâmica -->
+                    <g id="us-dimension-group" opacity="0.9">
+                      <line id="us-dim-line" x1="330" y1="34" x2="688" y2="34" stroke="#2563EB" stroke-width="2.5"/>
+                    </g>
+
+                    <!-- Grupo do Veículo Vista Superior (Traseira do para-choque em x local = 230; translada para que 230 + tx = 690 - dist*4.5) -->
+                    <g id="us-car-group" transform="translate(100, 58)">
+                      <!-- Sombra projetada -->
+                      <rect x="6" y="6" width="228" height="106" rx="26" fill="#0F172A" opacity="0.12"/>
+                      <!-- Rodas (4 pneus) -->
+                      <rect x="30" y="-5" width="42" height="12" rx="4" fill="#1E293B"/>
+                      <rect x="158" y="-5" width="42" height="12" rx="4" fill="#1E293B"/>
+                      <rect x="30" y="105" width="42" height="12" rx="4" fill="#1E293B"/>
+                      <rect x="158" y="105" width="42" height="12" rx="4" fill="#1E293B"/>
+                      <!-- Carroceria Principal (Azul Engenharia Claro + Contorno Nítido) -->
+                      <path d="M 32 4 L 204 4 Q 230 4 230 30 L 230 82 Q 230 108 204 108 L 32 108 Q 4 108 4 78 L 4 34 Q 4 4 32 4 Z" fill="#DBEAFE" stroke="#1D4ED8" stroke-width="3"/>
+                      <!-- Capô dianteiro (esquerda) -->
+                      <path d="M 16 20 L 58 14 L 58 98 L 16 92 Z" fill="#BFDBFE" stroke="#2563EB" stroke-width="1.5"/>
+                      <!-- Para-brisa dianteiro -->
+                      <polygon points="62,16 94,22 94,90 62,96" fill="#1E293B" opacity="0.85"/>
+                      <!-- Teto do veículo com identificação -->
+                      <rect x="96" y="20" width="76" height="72" rx="8" fill="#FFFFFF" stroke="#2563EB" stroke-width="2"/>
+                      <text x="134" y="53" font-family="Inter, sans-serif" font-size="12" font-weight="800" fill="#1D4ED8" text-anchor="middle">HC-SR04</text>
+                      <text x="134" y="70" font-family="JetBrains Mono, monospace" font-size="10" font-weight="700" fill="#334155" text-anchor="middle">40 kHz</text>
+                      <!-- Vidro traseiro -->
+                      <polygon points="174,22 202,16 202,96 174,90" fill="#1E293B" opacity="0.85"/>
+                      <!-- Retrovisores -->
+                      <rect x="68" y="-2" width="14" height="8" rx="3" fill="#2563EB"/>
+                      <rect x="68" y="106" width="14" height="8" rx="3" fill="#2563EB"/>
+                      <!-- Lanternas traseiras e Luz de Ré (direita, x=226) -->
+                      <rect x="223" y="12" width="7" height="22" rx="2" fill="#DC2626"/>
+                      <rect x="223" y="26" width="7" height="8" rx="1" fill="#FFFFFF" stroke="#94A3B8" stroke-width="0.8"/>
+                      <rect x="223" y="78" width="7" height="22" rx="2" fill="#DC2626"/>
+                      <rect x="223" y="78" width="7" height="8" rx="1" fill="#FFFFFF" stroke="#94A3B8" stroke-width="0.8"/>
+                      <!-- Seta indicativa de marcha à ré -->
+                      <path d="M 196 56 L 216 56 M 210 50 L 217 56 L 210 62" stroke="#1D4ED8" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+                      <!-- Cápsulas Transdutoras T/R no Para-choque Traseiro -->
+                      <circle cx="230" cy="46" r="5.5" fill="#2563EB" stroke="#FFFFFF" stroke-width="2"/>
+                      <circle cx="230" cy="66" r="5.5" fill="#2563EB" stroke="#FFFFFF" stroke-width="2"/>
+                    </g>
+                  </svg>
+                </div>
+
+                <div class="sensor-footer-note">
+                  <strong>Princípio Acústico:</strong> Mede o tempo de retorno do pulso sonoro (343 m/s). Imune à radiação solar e à cor (albedo) do obstáculo.
+                </div>
+              </article>
+
+              <!-- LADO DIREITO: SENSOR ÓPTICO/INFRAVERMELHO (SHARP GP2Y0A21YK0F) -->
+              <article class="sensor-panel sensor-panel--infrared" id="panel-infrared">
+                <div class="sensor-panel-header">
+                  <div class="sensor-identity">
+                    <span class="sensor-color-bar sensor-color-bar--infrared" aria-hidden="true"></span>
+                    <div>
+                      <span class="sensor-tech-tag sensor-tech-tag--infrared">ÓPTICO / INFRAVERMELHO • TRIANGULAÇÃO PSD</span>
+                      <h3>Sharp GP2Y0A21YK0F</h3>
+                    </div>
+                  </div>
+                  <span class="proximity-badge proximity-badge--idle" id="ir-proximity-badge">AGUARDANDO DADOS</span>
+                </div>
+
+                <!-- Mostrador Numérico Gigante + Barra Segmentada -->
+                <div class="giant-readout-row">
+                  <div class="giant-metric">
+                    <span class="giant-number" id="ir-giant-value">--,-</span>
+                    <span class="giant-unit">cm</span>
+                  </div>
+                  <div class="parking-bars-meter" id="ir-bars-meter" aria-hidden="true">
+                    <span class="meter-seg"></span>
+                    <span class="meter-seg"></span>
+                    <span class="meter-seg"></span>
+                    <span class="meter-seg"></span>
+                    <span class="meter-seg"></span>
+                    <span class="meter-seg"></span>
+                  </div>
+                </div>
+
+                <!-- Visualização Gráfica SVG: Vista Superior Carro Dando Ré (Sharp IR) -->
+                <div class="parking-svg-stage">
+                  <svg
+                    id="svg-parking-ir"
+                    class="parking-svg"
+                    role="img"
+                    viewBox="0 0 760 250"
+                    aria-labelledby="svg-ir-title"
+                  >
+                    <title id="svg-ir-title">Vista superior do veículo equipado com sensor infravermelho Sharp GP2Y0A21YK0F dando ré em direção ao obstáculo</title>
+                    <defs>
+                      <pattern id="wallHatchIr" width="10" height="10" patternTransform="rotate(45 0 0)" patternUnits="userSpaceOnUse">
+                        <line x1="0" y1="0" x2="0" y2="10" stroke="#475569" stroke-width="3" />
+                      </pattern>
+                    </defs>
+
+                    <!-- Pista / Baia de Estacionamento -->
+                    <rect x="16" y="20" width="728" height="188" rx="12" fill="#F1F5F9" stroke="#CBD5E1" stroke-width="2"/>
+
+                    <!-- Zonas de Proximidade Demarcadas no Piso -->
+                    <rect x="330" y="26" width="180" height="176" fill="#DCFCE7" opacity="0.55"/>
+                    <rect x="510" y="26" width="90" height="176" fill="#FEF3C7" opacity="0.7"/>
+                    <rect x="600" y="26" width="90" height="176" fill="#FEE2E2" opacity="0.8"/>
+
+                    <!-- Linhas guias laterais -->
+                    <line x1="36" y1="44" x2="686" y2="44" stroke="#94A3B8" stroke-width="2" stroke-dasharray="10 8"/>
+                    <line x1="36" y1="184" x2="686" y2="184" stroke="#94A3B8" stroke-width="2" stroke-dasharray="10 8"/>
+
+                    <!-- Régua Graduada -->
+                    <g class="svg-ruler" font-family="JetBrains Mono, monospace" font-size="12" font-weight="700" fill="#334155" text-anchor="middle">
+                      <line x1="330" y1="196" x2="330" y2="208" stroke="#475569" stroke-width="2"/><text x="330" y="230">80cm</text>
+                      <line x1="420" y1="196" x2="420" y2="208" stroke="#475569" stroke-width="2"/><text x="420" y="230">60cm</text>
+                      <line x1="510" y1="22" x2="510" y2="208" stroke="#16A34A" stroke-width="2" stroke-dasharray="4 4"/><text x="510" y="230" fill="#15803D">40cm</text>
+                      <line x1="600" y1="22" x2="600" y2="208" stroke="#D97706" stroke-width="2" stroke-dasharray="4 4"/><text x="600" y="230" fill="#B45309">20cm</text>
+                      <line x1="645" y1="196" x2="645" y2="208" stroke="#DC2626" stroke-width="2"/><text x="645" y="230" fill="#B91C1C">10cm</text>
+                      <text x="706" y="230" fill="#0F172A">Alvo</text>
+                    </g>
+
+                    <!-- Obstáculo / Parede Rígida (x = 690) -->
+                    <g id="ir-wall-group">
+                      <rect id="ir-wall-surface" x="690" y="24" width="34" height="180" rx="4" fill="#E2E8F0" stroke="#1E293B" stroke-width="2.5"/>
+                      <rect x="694" y="28" width="26" height="172" fill="url(#wallHatchIr)" opacity="0.45"/>
+                      <line id="ir-wall-front-edge" x1="690" y1="24" x2="690" y2="204" stroke="#0F172A" stroke-width="4"/>
+                    </g>
+
+                    <!-- Feixes Ópticos de Triangulação Infravermelha (Atualizados via JS) -->
+                    <g id="ir-beams-group"></g>
+
+                    <!-- Cota de Distância Dinâmica -->
+                    <g id="ir-dimension-group" opacity="0.9">
+                      <line id="ir-dim-line" x1="330" y1="34" x2="688" y2="34" stroke="#D97706" stroke-width="2.5"/>
+                    </g>
+
+                    <!-- Grupo do Veículo Vista Superior (Sharp) -->
+                    <g id="ir-car-group" transform="translate(100, 58)">
+                      <rect x="6" y="6" width="228" height="106" rx="26" fill="#0F172A" opacity="0.12"/>
+                      <!-- Rodas -->
+                      <rect x="30" y="-5" width="42" height="12" rx="4" fill="#1E293B"/>
+                      <rect x="158" y="-5" width="42" height="12" rx="4" fill="#1E293B"/>
+                      <rect x="30" y="105" width="42" height="12" rx="4" fill="#1E293B"/>
+                      <rect x="158" y="105" width="42" height="12" rx="4" fill="#1E293B"/>
+                      <!-- Carroceria Âmbar Engenharia -->
+                      <path d="M 32 4 L 204 4 Q 230 4 230 30 L 230 82 Q 230 108 204 108 L 32 108 Q 4 108 4 78 L 4 34 Q 4 4 32 4 Z" fill="#FEF3C7" stroke="#B45309" stroke-width="3"/>
+                      <path d="M 16 20 L 58 14 L 58 98 L 16 92 Z" fill="#FDE68A" stroke="#D97706" stroke-width="1.5"/>
+                      <!-- Para-brisa -->
+                      <polygon points="62,16 94,22 94,90 62,96" fill="#1E293B" opacity="0.85"/>
+                      <!-- Teto -->
+                      <rect x="96" y="20" width="76" height="72" rx="8" fill="#FFFFFF" stroke="#D97706" stroke-width="2"/>
+                      <text x="134" y="53" font-family="Inter, sans-serif" font-size="12" font-weight="800" fill="#B45309" text-anchor="middle">SHARP IR</text>
+                      <text x="134" y="70" font-family="JetBrains Mono, monospace" font-size="10" font-weight="700" fill="#334155" text-anchor="middle">870 nm</text>
+                      <!-- Vidro traseiro -->
+                      <polygon points="174,22 202,16 202,96 174,90" fill="#1E293B" opacity="0.85"/>
+                      <!-- Retrovisores -->
+                      <rect x="68" y="-2" width="14" height="8" rx="3" fill="#D97706"/>
+                      <rect x="68" y="106" width="14" height="8" rx="3" fill="#D97706"/>
+                      <!-- Lanternas traseiras -->
+                      <rect x="223" y="12" width="7" height="22" rx="2" fill="#DC2626"/>
+                      <rect x="223" y="26" width="7" height="8" rx="1" fill="#FFFFFF" stroke="#94A3B8" stroke-width="0.8"/>
+                      <rect x="223" y="78" width="7" height="22" rx="2" fill="#DC2626"/>
+                      <rect x="223" y="78" width="7" height="8" rx="1" fill="#FFFFFF" stroke="#94A3B8" stroke-width="0.8"/>
+                      <!-- Seta indicativa de ré -->
+                      <path d="M 196 56 L 216 56 M 210 50 L 217 56 L 210 62" stroke="#B45309" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+                      <!-- Lentes Emissor IRED + Receptor PSD no Para-choque -->
+                      <rect x="226" y="40" width="8" height="32" rx="3" fill="#1E293B"/>
+                      <circle cx="230" cy="48" r="4" fill="#F59E0B"/>
+                      <circle cx="230" cy="64" r="4" fill="#DC2626"/>
+                    </g>
+                  </svg>
+                </div>
+
+                <div class="sensor-footer-note">
+                  <strong>Princípio Óptico:</strong> Triangulação por feixe infravermelho (PSD). Sensível à radiação solar direta (IR ambiente) e superfícies escuras foscas.
+                </div>
+              </article>
+            </div>
+
+            <!-- Gráfico Contínuo de Estabilidade em Tempo Real -->
+            <section class="card telemetry-chart-card" aria-labelledby="live-chart-heading">
+              <div class="card-section-header">
+                <div>
+                  <h3 id="live-chart-heading">Série Temporal Contínua (Últimas 60 Leituras)</h3>
+                  <p class="section-sub">Observe oscilações, ruído de fundo e desvios sistemáticos em tempo real.</p>
+                </div>
+                <div class="legend-pills">
+                  <span class="legend-pill legend-pill--us">HC-SR04 (cm)</span>
+                  <span class="legend-pill legend-pill--ir">Sharp GP2Y0A21YK0F (cm)</span>
+                  <span class="legend-pill legend-pill--zone">Limiar Crítico: 20 cm</span>
+                </div>
+              </div>
+              <div class="chart-canvas-box chart-canvas-box--compact">
+                <canvas id="chart-live-telemetry" aria-label="Gráfico em tempo real das distâncias medidas pelos sensores HC-SR04 e Sharp"></canvas>
+              </div>
+            </section>
+
+          </div>
+        </div>
+
+        <!-- ===============================================================
+             AMBIENTE 2: Bancada Experimental e Coleta de Dados (Artigo SBC)
+             =============================================================== -->
+        <div
+          class="carousel-slide"
+          id="slide-workbench"
+          role="group"
+          aria-roledescription="slide"
+          aria-label="2 de 2: Bancada Experimental e Coleta de Dados (Artigo SBC)"
+          data-marker-name="2. Bancada Experimental (SBC)"
+        >
+          <div class="slide-container">
+
+            <!-- Cabeçalho do Ambiente 2 -->
+            <div class="env-header-card">
+              <div class="env-header-info">
+                <span class="env-step-tag">AMBIENTE 2 • METODOLOGIA EXPERIMENTAL (PADRÃO SBC)</span>
+                <h2>Bancada de Aquisição Amostral e Estatística Descritiva</h2>
+                <p>Coleta parametrizada de <strong>N = 30 leituras</strong> por ponto gabaritado (10 a 80 cm) nos 4 cenários experimentais do artigo.</p>
+              </div>
+
+              <!-- Leituras Instantâneas de Referência na Bancada -->
+              <div class="workbench-live-mini">
+                <div class="mini-sensor-box mini-sensor-box--us">
+                  <span>HC-SR04 Atual</span>
+                  <strong id="wb-live-us">--,- cm</strong>
+                </div>
+                <div class="mini-sensor-box mini-sensor-box--ir">
+                  <span>Sharp Atual</span>
+                  <strong id="wb-live-ir">--,- cm</strong>
+                </div>
+              </div>
+            </div>
+
+            <!-- Painel de Controles do Experimento -->
+            <section class="card workbench-controls-card" aria-labelledby="controls-heading">
+              <h3 id="controls-heading" class="visually-hidden">Parâmetros de Coleta Amostral</h3>
+
+              <div class="controls-grid">
+                <!-- 1. Seletor do Cenário Experimental (Tabela 1) -->
+                <div class="form-field form-field--wide">
+                  <label for="exp-scenario-select">1. Cenário Experimental (Tabela 1 do Artigo)</label>
+                  <select id="exp-scenario-select">
+                    <option value="c1">Cenário 1: Controle Base (Luz ambiente difusa + Alvo branco mate)</option>
+                    <option value="c2">Cenário 2: Perturbação Óptica (Incidência solar direta + Alvo branco mate)</option>
+                    <option value="c3">Cenário 3: Perturbação de Albedo (Luz ambiente difusa + Alvo preto fosco)</option>
+                    <option value="c4">Cenário 4: Condição Extrema (Incidência solar direta + Alvo preto fosco)</option>
+                  </select>
+                </div>
+
+                <!-- 2. Seletor da Distância Real Gabaritada (V_real) -->
+                <div class="form-field">
+                  <label for="exp-vreal-select">2. Distância Real Gabaritada (V<sub>real</sub>)</label>
+                  <select id="exp-vreal-select">
+                    <option value="10">10 cm</option>
+                    <option value="20">20 cm</option>
+                    <option value="30">30 cm</option>
+                    <option value="40">40 cm</option>
+                    <option value="50">50 cm</option>
+                    <option value="60">60 cm</option>
+                    <option value="70">70 cm</option>
+                    <option value="80">80 cm</option>
+                  </select>
+                </div>
+
+                <!-- 3. Botão Capturar Amostra (N=30 leituras) -->
+                <div class="form-field form-field--action">
+                  <button type="button" class="btn btn--capture" id="btn-capture-sample">
+                    <svg aria-hidden="true" class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4">
+                      <circle cx="12" cy="12" r="9"></circle>
+                      <circle cx="12" cy="12" r="4" fill="currentColor"></circle>
+                    </svg>
+                    <span id="capture-btn-label">Capturar Amostra (N=30 leituras)</span>
+                  </button>
+                </div>
+              </div>
+
+              <!-- Atalhos rápidos de distância + Auto-incremento + Barra de Progresso -->
+              <div class="controls-subbar">
+                <div class="vreal-quick-chips" role="group" aria-label="Atalhos rápidos de distância real">
+                  <span class="chips-label">Atalho V<sub>real</sub>:</span>
+                  <button type="button" class="chip-btn is-selected" data-vreal="10">10 cm</button>
+                  <button type="button" class="chip-btn" data-vreal="20">20 cm</button>
+                  <button type="button" class="chip-btn" data-vreal="30">30 cm</button>
+                  <button type="button" class="chip-btn" data-vreal="40">40 cm</button>
+                  <button type="button" class="chip-btn" data-vreal="50">50 cm</button>
+                  <button type="button" class="chip-btn" data-vreal="60">60 cm</button>
+                  <button type="button" class="chip-btn" data-vreal="70">70 cm</button>
+                  <button type="button" class="chip-btn" data-vreal="80">80 cm</button>
+                </div>
+
+                <label class="checkbox-inline" for="chk-auto-advance">
+                  <input type="checkbox" id="chk-auto-advance" checked>
+                  <span>Avançar +10 cm automaticamente após concluir captura</span>
+                </label>
+              </div>
+
+              <!-- Barra de Progresso de Aquisição (N=30) -->
+              <div class="capture-progress-panel" id="capture-progress-panel">
+                <div class="progress-meta">
+                  <span id="capture-progress-status">Pronto para capturar N = 30 leituras consecutivas.</span>
+                  <strong id="capture-progress-count">0 / 30 (0%)</strong>
+                </div>
+                <progress id="capture-progress-bar" max="30" value="0">0%</progress>
+              </div>
+            </section>
+
+            <!-- Fórmulas da Tabela 2 + Resumo do Último Ponto Capturado -->
+            <div class="formulas-and-latest-grid">
+              <section class="card formulas-card" aria-labelledby="formulas-heading">
+                <h3 id="formulas-heading">Métricas Estatísticas (Tabela 2)</h3>
+                <div class="formula-badges">
+                  <div class="formula-item">
+                    <span class="formula-name">Média Medida (V<sub>medido</sub>)</span>
+                    <code>Σx<sub>i</sub> / N</code>
+                  </div>
+                  <div class="formula-item">
+                    <span class="formula-name">Erro Absoluto (E<sub>a</sub>)</span>
+                    <code>|V<sub>medido</sub> − V<sub>real</sub>|</code>
+                  </div>
+                  <div class="formula-item">
+                    <span class="formula-name">Erro Percentual (E<sub>p</sub>)</span>
+                    <code>(|E<sub>a</sub>| / V<sub>real</sub>) × 100</code>
+                  </div>
+                  <div class="formula-item">
+                    <span class="formula-name">Desvio Padrão (σ)</span>
+                    <code>√[ Σ(x<sub>i</sub> − x<sub>m</sub>)² / N ]</code>
+                  </div>
+                </div>
+              </section>
+
+              <section class="card latest-capture-card" aria-labelledby="latest-capture-heading">
+                <div class="latest-card-top">
+                  <h3 id="latest-capture-heading">Última Amostra Registrada</h3>
+                  <span class="latest-meta-tag" id="latest-capture-meta">Nenhuma amostra capturada</span>
+                </div>
+                <div class="latest-comparison-row">
+                  <div class="latest-sensor-stat latest-sensor-stat--us">
+                    <strong>HC-SR04</strong>
+                    <span id="latest-us-summary">V<sub>med</sub>: -- | E<sub>p</sub>: --% | σ: --</span>
+                  </div>
+                  <div class="latest-sensor-stat latest-sensor-stat--ir">
+                    <strong>Sharp GP2Y0A21YK0F</strong>
+                    <span id="latest-ir-summary">V<sub>med</sub>: -- | E<sub>p</sub>: --% | σ: --</span>
+                  </div>
+                </div>
+              </section>
+            </div>
+
+            <!-- Gráficos Acadêmicos por Cenário (Chart.js) -->
+            <div class="workbench-charts-grid">
+              <section class="card" aria-labelledby="linearity-chart-heading">
+                <div class="card-section-header">
+                  <div>
+                    <h3 id="linearity-chart-heading">Curva de Resposta: V<sub>medido</sub> vs. V<sub>real</sub></h3>
+                    <p class="section-sub" id="linearity-chart-subtitle">Cenário 1 — Comparação contra a reta ideal (y = x)</p>
+                  </div>
+                </div>
+                <div class="chart-canvas-box">
+                  <canvas id="chart-linearity" aria-label="Gráfico de linearidade comparando distância medida e distância real"></canvas>
+                </div>
+              </section>
+
+              <section class="card" aria-labelledby="error-chart-heading">
+                <div class="card-section-header">
+                  <div>
+                    <h3 id="error-chart-heading">Erro Percentual (E<sub>p</sub> %) por Distância</h3>
+                    <p class="section-sub" id="error-chart-subtitle">Cenário 1 — Degradação relativa de exatidão</p>
+                  </div>
+                </div>
+                <div class="chart-canvas-box">
+                  <canvas id="chart-error-pct" aria-label="Gráfico de barras comparando o erro percentual por distância real"></canvas>
+                </div>
+              </section>
+            </div>
+
+            <!-- Tabela Acadêmica Dinâmica + Exportação CSV Padrão Excel Brasil -->
+            <section class="card workbench-table-card" aria-labelledby="results-table-heading">
+              <div class="table-toolbar">
+                <div class="table-title-group">
+                  <h3 id="results-table-heading">Resultados Consolidados (Tabelas 3 e 4 do Artigo SBC)</h3>
+                  <span class="records-count-badge" id="records-count-badge">0 registros</span>
+                </div>
+
+                <div class="table-actions">
+                  <div class="filter-inline">
+                    <label for="table-filter-scenario">Filtrar:</label>
+                    <select id="table-filter-scenario">
+                      <option value="all">Todos os Cenários</option>
+                      <option value="c1">Apenas Cenário 1</option>
+                      <option value="c2">Apenas Cenário 2</option>
+                      <option value="c3">Apenas Cenário 3</option>
+                      <option value="c4">Apenas Cenário 4</option>
+                    </select>
+                  </div>
+
+                  <button type="button" class="btn btn--ghost btn--danger-text" id="btn-clear-table">
+                    Limpar Dados
+                  </button>
+
+                  <button type="button" class="btn btn--export" id="btn-export-csv">
+                    <svg aria-hidden="true" class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3">
+                      <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+                      <polyline points="7 10 12 15 17 10"/>
+                      <line x1="12" y1="15" x2="12" y2="3"/>
+                    </svg>
+                    <span>Exportar Tabela para CSV / Excel</span>
+                  </button>
+                </div>
+              </div>
+
+              <!-- Wrapper acessível com sticky headers e container queries -->
+              <div tabindex="0" role="region" aria-labelledby="sbc-table-caption" class="table-wrapper">
+                <table class="academic-table" id="academic-results-table">
+                  <caption id="sbc-table-caption" class="visually-hidden">
+                    Tabela comparativa de precisão estatística dos sensores HC-SR04 e Sharp GP2Y0A21YK0F por cenário e distância gabaritada
+                  </caption>
+                  <thead>
+                    <tr>
+                      <th scope="col">Cenário</th>
+                      <th scope="col">V<sub>real</sub> (cm)</th>
+                      <th scope="col" class="col-us">Média HC-SR04 (cm)</th>
+                      <th scope="col" class="col-us">E<sub>a</sub> HC-SR04 (cm)</th>
+                      <th scope="col" class="col-us">E<sub>p</sub> HC-SR04 (%)</th>
+                      <th scope="col" class="col-us">σ HC-SR04 (cm)</th>
+                      <th scope="col" class="col-ir">Média Sharp (cm)</th>
+                      <th scope="col" class="col-ir">E<sub>a</sub> Sharp (cm)</th>
+                      <th scope="col" class="col-ir">E<sub>p</sub> Sharp (%)</th>
+                      <th scope="col" class="col-ir">σ Sharp (cm)</th>
+                      <th scope="col">Ação</th>
+                    </tr>
+                  </thead>
+                  <tbody id="results-table-body">
+                    <tr class="empty-table-row">
+                      <td colspan="11">
+                        Nenhuma amostra registrada ainda. Conecte o Arduino Uno via USB (115200 bauds) e clique em <strong>"Capturar Amostra (N=30 leituras)"</strong>.
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </section>
+
+          </div>
+        </div>
+
+      </div>
+
+      <!-- Região viva oculta para anúncio acessível de mudança de slide -->
+      <p class="visually-hidden" id="carousel-live-region" role="status" aria-live="polite"></p>
+    </section>
+  </main>
+
+  <!-- =====================================================================
+       RODAPÉ FIXO DISCRETO: Monitor de Log Serial para Debug
+       ===================================================================== -->
+  <footer class="serial-debug-footer">
+    <div class="serial-footer-left">
+      <span class="serial-port-tag">SERIAL MONITOR • 115200 bps (CSV)</span>
+      <code class="serial-last-line" id="serial-last-line">Aguardando fluxo serial: distancia_ultrassonico,distancia_infravermelho</code>
+    </div>
+
+    <div class="serial-footer-right">
+      <span class="serial-counters" id="serial-counters">RX Válidos: 0 | Ignorados: 0</span>
+      <button type="button" class="footer-mini-btn" id="btn-toggle-log-drawer" aria-expanded="false" aria-controls="serial-log-drawer">
+        Expandir Log
+      </button>
+    </div>
+
+    <!-- Gaveta expansível opcional com histórico das últimas linhas recebidas -->
+    <div class="serial-log-drawer" id="serial-log-drawer" hidden>
+      <div class="drawer-toolbar">
+        <strong>Buffer de Pacotes Recebidos (Últimas 40 linhas)</strong>
+        <div class="drawer-btns">
+          <button type="button" class="footer-mini-btn" id="btn-pause-log" aria-pressed="false">Pausar</button>
+          <button type="button" class="footer-mini-btn" id="btn-clear-log">Limpar</button>
+        </div>
+      </div>
+      <pre class="serial-log-pre" id="serial-log-pre">Nenhum pacote recebido até o momento.</pre>
+    </div>
+  </footer>
+
+  <!-- =====================================================================
+       MODAL NATIVO (<dialog>): Sketch Arduino Uno de Referência (115200 bps)
+       ===================================================================== -->
+  <dialog id="firmware-dialog" class="firmware-modal" aria-labelledby="firmware-modal-title">
+    <div class="modal-header">
+      <div>
+        <span class="env-step-tag">FIRMWARE DE REFERÊNCIA • ARDUINO UNO</span>
+        <h2 id="firmware-modal-title">Sketch para Envio Contínuo via USB Serial (115200 bps)</h2>
+      </div>
+      <button type="button" class="btn btn--ghost" id="btn-close-firmware">Fechar</button>
+    </div>
+    <p class="modal-desc">
+      Grave este código no <strong>Arduino Uno</strong> para transmitir continuamente as leituras no formato CSV <code>distancia_ultrassonico,distancia_infravermelho</code> a <strong>115200 bauds</strong>. Feche o Serial Monitor da IDE Arduino antes de conectar pelo navegador.
+    </p>
+    <pre class="firmware-code" id="firmware-code-block"><code>// Instrumentação Eletrônica: HC-SR04 vs. Sharp GP2Y0A21YK0F
+// Formato CSV Serial (115200 bps): distancia_ultrassonico,distancia_infravermelho
+
+const int PIN_TRIG = 9;
+const int PIN_ECHO = 10;
+const int PIN_SHARP = A0;
+
+void setup() {
+  Serial.begin(115200);
+  pinMode(PIN_TRIG, OUTPUT);
+  pinMode(PIN_ECHO, INPUT);
+}
+
+float lerUltrassonicoCm() {
+  digitalWrite(PIN_TRIG, LOW);
+  delayMicroseconds(2);
+  digitalWrite(PIN_TRIG, HIGH);
+  delayMicroseconds(10);
+  digitalWrite(PIN_TRIG, LOW);
+
+  // Timeout de 25000 us (~4,2 m) para evitar bloqueio
+  long duracaoUs = pulseIn(PIN_ECHO, HIGH, 25000UL);
+  if (duracaoUs == 0) return 80.0;
+  return (duracaoUs * 0.0343f) / 2.0f;
+}
+
+float lerSharpCm() {
+  // Média rápida de 5 conversões ADC para estabilidade elétrica de barramento
+  int somaAdc = 0;
+  for (int i = 0; i &lt; 5; i++) {
+    somaAdc += analogRead(PIN_SHARP);
+    delayMicroseconds(500);
+  }
+  float tensao = (somaAdc / 5.0f) * (5.0f / 1023.0f);
+  if (tensao &lt; 0.35f) tensao = 0.35f;
+
+  // Curva empírica padrão do datasheet Sharp GP2Y0A21YK0F (10 a 80 cm)
+  float distCm = 29.988f * pow(tensao, -1.173f);
+  return distCm;
+}
+
+void loop() {
+  float dUltrassonico = lerUltrassonicoCm();
+  float dInfravermelho = lerSharpCm();
+
+  Serial.print(dUltrassonico, 2);
+  Serial.print(",");
+  Serial.println(dInfravermelho, 2);
+
+  delay(80); // ~12,5 Hz (30 leituras em ~2,4 segundos)
+}</code></pre>
+    <div class="modal-footer">
+      <button type="button" class="btn btn--primary" id="btn-copy-firmware">Copiar Código Arduino</button>
+    </div>
+  </dialog>
+</body>
+</html>
